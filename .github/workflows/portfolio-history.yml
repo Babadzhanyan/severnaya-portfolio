@@ -1,0 +1,42 @@
+name: Portfolio history
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [pmo-site]
+    paths:
+      - .github/workflows/portfolio-history.yml
+      - history/capture.mjs
+permissions:
+  contents: write
+concurrency:
+  group: portfolio-history-publisher
+  cancel-in-progress: false
+jobs:
+  record:
+    if: github.ref == 'refs/heads/pmo-site'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Сохранить наблюдение реестра
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -R history "$RUNNER_TEMP/initial-history"
+          cp review/accepted-source-20261128.json "$RUNNER_TEMP/accepted.json"
+          if git ls-remote --exit-code --heads origin refs/heads/pmo-history; then
+            git fetch --depth=1 origin refs/heads/pmo-history:refs/remotes/origin/pmo-history
+            git switch --create pmo-history refs/remotes/origin/pmo-history
+          else
+            code=$?
+            if [[ "$code" != 2 ]]; then exit "$code"; fi
+            git switch --orphan pmo-history
+            cp "$RUNNER_TEMP"/initial-history/*.json .
+          fi
+          node "$RUNNER_TEMP/initial-history/capture.mjs" read . "$RUNNER_TEMP/accepted.json"
+          git add -- index.json snapshot-*.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Обновить историю портфеля"
+          git push origin HEAD:refs/heads/pmo-history
